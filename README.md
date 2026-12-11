@@ -1,6 +1,16 @@
 # Suricata IDS Home Lab
 
-A virtual network security lab where I deployed **Suricata** as a network intrusion detection system (IDS), wrote and tuned custom detection rules, and verified them against live reconnaissance traffic from an attacker machine.
+**I built a small virtual network with an attacker, a victim, and a security "alarm system," then attacked my own network to see if the alarm caught it.**
+
+The alarm system is **Suricata**, a free tool that watches network traffic and raises an alert when it sees something suspicious. I wrote my own detection rules, launched scans from a hacking-focused computer (Kali Linux) against a deliberately vulnerable one (Metasploitable), and tuned the rules so one attack produces **one clear alert instead of hundreds**. I also tracked down a hidden network conflict by checking which device actually answered.
+
+| In everyday terms | Technical name |
+|---|---|
+| A security camera for network traffic | Intrusion Detection System (IDS), Suricata |
+| The rules for what counts as suspicious | Detection rules / signatures |
+| Someone checking every door in a building | A port scan (`nmap`) |
+| Setting the alarm so it doesn't go off 500 times for one event | Rule tuning, reducing alert fatigue |
+| Letting the camera see the whole hallway, not just one door | Promiscuous mode |
 
 ![Suricata](https://img.shields.io/badge/Suricata-8.0.7-orange) ![Ubuntu](https://img.shields.io/badge/Ubuntu_Server-24.04-E95420) ![Kali](https://img.shields.io/badge/Kali_Linux-2026.2-557C94) ![VirtualBox](https://img.shields.io/badge/VirtualBox-NAT_Network-183A61)
 
@@ -58,7 +68,7 @@ sudo suricata-update          # downloads the Emerging Threats Open ruleset
 
 `suricata-update` loaded **52,990 enabled rules** from the ET Open ruleset.
 
-![Suricata installed and running](01-suricata-installed.png)
+![Suricata installed and running](screenshots/01-suricata-installed.png)
 
 ### 2. Configure Suricata
 
@@ -99,7 +109,7 @@ alert tcp any any -> $HOME_NET any (msg:"LAB - Nmap Stealth Scan Detected"; flag
 
 The first version of the rules file (before tuning the scan rule to rev 2):
 
-![Custom rules file](02-custom-rules.png)
+![Custom rules file](screenshots/02-custom-rules.png)
 
 ---
 
@@ -109,7 +119,7 @@ The first version of the rules file (before tuning the scan rule to rev 2):
 
 Pinged an external host from the IDS and confirmed the custom ICMP rule alerted.
 
-![ICMP rule firing](03-ping-detected.png)
+![ICMP rule firing](screenshots/03-ping-detected.png)
 
 ### Test 2: Detecting a SYN scan from Kali
 
@@ -119,17 +129,17 @@ sudo nmap -sS 10.0.2.10      # from Kali
 
 Suricata logged the scan, attributing it to Kali (10.0.2.4). The Kali output below shows both scans: the first hit the wrong device (see Troubleshooting #3), and the second hit the IDS itself, confirmed by its MAC address `08:00:27:8E:55:7E`.
 
-![Nmap scan from Kali](07-nmap-scan-kali.png)
+![Nmap scan from Kali](screenshots/07-nmap-scan-kali.png)
 
 ### Test 3: Rule tuning to reduce alert fatigue
 
 The first version of the scan rule used `threshold: type threshold`, which fires **every** time the count is reached. One scan of 1,000 ports produced **hundreds of duplicate alerts**:
 
-![Alert flood before tuning](06-scan-alert-flood.png)
+![Alert flood before tuning](screenshots/06-scan-alert-flood.png)
 
 I changed it to `type both` (alert once when the threshold is reached, then suppress for the rest of the time window) and bumped the revision to `rev:2`. The same scan now produces **one alert**:
 
-![Single alert after tuning](08-tuned-rule-1-alert.png)
+![Single alert after tuning](screenshots/08-tuned-rule-1-alert.png)
 
 The `[1:1000002:2]` in the alert confirms Suricata is running revision 2 of the rule.
 
@@ -139,8 +149,8 @@ The `[1:1000002:2]` in the alert confirms Suricata is running revision 2 of the 
 
 Kali scanned Metasploitable (10.0.2.4 → 10.0.2.5). The IDS at 10.0.2.10 was not involved in the traffic, but still detected it thanks to promiscuous mode, which is how a real network IDS or SPAN-port sensor works.
 
-![Metasploitable open ports](09-metasploitable-open-ports.png)
-![IDS detects scan on victim](10-ids-detects-scan-on-victim.png)
+![Metasploitable open ports](screenshots/09-metasploitable-open-ports.png)
+![IDS detects scan on victim](screenshots/10-ids-detects-scan-on-victim.png)
 
 The scan also showed Metasploitable's large **attack surface**: about 23 open services, including FTP, Telnet, SSH, HTTP, MySQL, PostgreSQL and VNC. On a production server, most of these would be closed or firewalled.
 
@@ -177,11 +187,11 @@ MAC Address: 52:54:00:12:35:00 (QEMU virtual NIC)
 
 The IDS's real MAC is `08:00:27:8e:55:7e`, and it runs no DNS server. The scan had hit **VirtualBox's built-in NAT Network service**, which also answers on 10.0.2.3. Two devices were sharing one IP.
 
-![Scan hit the wrong MAC](04-ip-conflict-wrong-mac.png)
+![Scan hit the wrong MAC](screenshots/04-ip-conflict-wrong-mac.png)
 
 **Fix:** assigned the IDS a static IP outside the conflict (10.0.2.10) with Netplan, then re-scanned and confirmed the MAC matched the Ubuntu VM.
 
-![Static IP applied](05-static-ip.png)
+![Static IP applied](screenshots/05-static-ip.png)
 
 **Lesson:** an IP address tells you where traffic *goes*; the MAC address tells you *what answered*. Checking it caught a problem that alerts alone would have hidden.
 
@@ -216,7 +226,27 @@ The VirtualBox wizard didn't attach the existing `Metasploitable.vmdk` disk. **F
 | `local.rules` | Custom Suricata detection rules |
 | `netplan-99-lab.yaml` | Static IP config for the IDS |
 | `suricata-yaml-changes.md` | Changes made to `suricata.yaml` |
-| `01-...png` to `10-...png` | Screenshots used as evidence above |
+| `screenshots/` | Screenshots used as evidence above, numbered 01–10 |
+
+<details>
+<summary><b>📖 Key terms, explained simply</b> (click to expand)</summary>
+
+| Term | Plain-English meaning |
+|---|---|
+| **IDS (Intrusion Detection System)** | Software that watches network traffic and alerts when it sees signs of an attack. It warns; it doesn't block. |
+| **Suricata** | A free, open-source IDS used by real security teams. |
+| **Rule / signature** | A pattern the IDS looks for, like "more than 5 connection attempts from one computer in 10 seconds." |
+| **Port scan (`nmap`)** | Knocking on every "door" (port) of a computer to see which services are open. Attackers do this before an attack. |
+| **SYN scan** | A sneaky type of port scan that starts connections but never finishes them. |
+| **Alert fatigue** | When so many alerts fire that people stop paying attention to them. |
+| **Promiscuous mode** | Lets a network card see all traffic on the network, not just traffic sent to it. |
+| **Kali Linux** | An operating system packed with security-testing tools. |
+| **Metasploitable** | A computer that is intentionally full of security holes, made for safe practice. |
+| **MAC address** | A network card's built-in hardware ID. An IP address can be shared or changed; the MAC address tells you which device actually answered. |
+| **SOC** | Security Operations Center, the team that monitors alerts for an organization. |
+| **SIEM** | A system that collects logs and alerts from many sources into one place for searching and dashboards. |
+
+</details>
 
 ## Credits
 
